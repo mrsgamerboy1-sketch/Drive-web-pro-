@@ -101,7 +101,30 @@ jobs:
           gradle-version: '8.10.2'
 
       - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log
+
+      - name: Report Gradle error summary
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f /tmp/gradle.log ]; then
+            (grep -E "FAILURE:|What went wrong:|> |e: |error:|MissingBinding|Could not" /tmp/gradle.log || true) | head -n 12 | while IFS= read -r line; do
+              escaped="\${line//%/%25}"
+              escaped="\${escaped//$'\\r'/}"
+              echo "::error title=Gradle Build Error::\${escaped:0:300}"
+            done
+          fi
+
+      - name: Upload Gradle failure log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-build-log
+          path: /tmp/gradle.log
+          if-no-files-found: ignore
 
       - name: Upload DriveWeb Pro APK
         uses: actions/upload-artifact@v4
@@ -593,6 +616,51 @@ abstract class DriveWebDatabase : RoomDatabase() {
 `,
   },
   {
+    path: 'app/src/main/java/com/driveweb/pro/di/DatabaseModule.kt',
+    layer: 'Data Layer',
+    language: 'kotlin',
+    summary: 'Hilt SingletonComponent module providing DriveWebDatabase and Room DAOs so ViewModels compile cleanly.',
+    content: `package com.driveweb.pro.di
+
+import android.content.Context
+import androidx.room.Room
+import com.driveweb.pro.data.database.DriveWebDatabase
+import com.driveweb.pro.data.database.dao.BookmarkDao
+import com.driveweb.pro.data.database.dao.DownloadDao
+import com.driveweb.pro.data.database.dao.HistoryDao
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object DatabaseModule {
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): DriveWebDatabase {
+        return Room.databaseBuilder(
+            context,
+            DriveWebDatabase::class.java,
+            "driveweb_pro.db"
+        ).build()
+    }
+
+    @Provides
+    fun provideBookmarkDao(database: DriveWebDatabase): BookmarkDao = database.bookmarkDao()
+
+    @Provides
+    fun provideHistoryDao(database: DriveWebDatabase): HistoryDao = database.historyDao()
+
+    @Provides
+    fun provideDownloadDao(database: DriveWebDatabase): DownloadDao = database.downloadDao()
+}
+`,
+  },
+  {
     path: 'app/src/main/java/com/driveweb/pro/data/preferences/PreferencesManager.kt',
     layer: 'Data Layer',
     language: 'kotlin',
@@ -874,6 +942,7 @@ object WebViewConfigurator {
     summary: 'Official Android for Cars CarAppService implementing distraction-minimized Session and HostValidator.',
     content: `package com.driveweb.pro.automotive
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import androidx.car.app.CarAppService
@@ -890,6 +959,7 @@ import androidx.car.app.validation.HostValidator
  */
 class DriveWebCarAppService : CarAppService() {
 
+    @SuppressLint("PrivateResource")
     override fun createHostValidator(): HostValidator {
         val isDebuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         return if (isDebuggable) {
@@ -1176,7 +1246,7 @@ class RearStereoActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 RearStereoScreenContent(
-                    onShowCustomView = { view, callback ->
+                    onEnterFullscreen = { view, callback ->
                         customView = view
                         customViewCallback = callback
                         fullscreenContainer.addView(
@@ -1188,7 +1258,7 @@ class RearStereoActivity : ComponentActivity() {
                         )
                         fullscreenContainer.visibility = View.VISIBLE
                     },
-                    onHideCustomView = {
+                    onExitFullscreen = {
                         customView?.let { fullscreenContainer.removeView(it) }
                         customView = null
                         customViewCallback?.onCustomViewHidden()
@@ -1212,8 +1282,8 @@ class RearStereoActivity : ComponentActivity() {
 
 @Composable
 private fun RearStereoScreenContent(
-    onShowCustomView: (View, WebChromeClient.CustomViewCallback) -> Unit,
-    onHideCustomView: () -> Unit,
+    onEnterFullscreen: (View, WebChromeClient.CustomViewCallback) -> Unit,
+    onExitFullscreen: () -> Unit,
     onExit: () -> Unit
 ) {
     var mode by remember { mutableStateOf("youtube") }
@@ -1268,9 +1338,9 @@ private fun RearStereoScreenContent(
                             override fun onShowCustomView(
                                 view: View,
                                 callback: CustomViewCallback
-                            ) = onShowCustomView(view, callback)
+                            ) = onEnterFullscreen(view, callback)
 
-                            override fun onHideCustomView() = onHideCustomView()
+                            override fun onHideCustomView() = onExitFullscreen()
                         }
                         loadUrl(activeUrl)
                     }

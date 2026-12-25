@@ -1,5 +1,6 @@
 package com.driveweb.pro.automotive
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import androidx.car.app.CarAppService
@@ -16,6 +17,7 @@ import androidx.car.app.validation.HostValidator
  */
 class DriveWebCarAppService : CarAppService() {
 
+    @SuppressLint("PrivateResource")
     override fun createHostValidator(): HostValidator {
         val isDebuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         return if (isDebuggable) {

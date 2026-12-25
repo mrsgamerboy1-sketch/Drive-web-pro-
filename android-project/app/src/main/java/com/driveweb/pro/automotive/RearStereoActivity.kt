@@ -51,7 +51,7 @@ class RearStereoActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 RearStereoScreenContent(
-                    onShowCustomView = { view, callback ->
+                    onEnterFullscreen = { view, callback ->
                         customView = view
                         customViewCallback = callback
                         fullscreenContainer.addView(
@@ -63,7 +63,7 @@ class RearStereoActivity : ComponentActivity() {
                         )
                         fullscreenContainer.visibility = View.VISIBLE
                     },
-                    onHideCustomView = {
+                    onExitFullscreen = {
                         customView?.let { fullscreenContainer.removeView(it) }
                         customView = null
                         customViewCallback?.onCustomViewHidden()
@@ -87,8 +87,8 @@ class RearStereoActivity : ComponentActivity() {
 
 @Composable
 private fun RearStereoScreenContent(
-    onShowCustomView: (View, WebChromeClient.CustomViewCallback) -> Unit,
-    onHideCustomView: () -> Unit,
+    onEnterFullscreen: (View, WebChromeClient.CustomViewCallback) -> Unit,
+    onExitFullscreen: () -> Unit,
     onExit: () -> Unit
 ) {
     var mode by remember { mutableStateOf("youtube") }
@@ -143,9 +143,9 @@ private fun RearStereoScreenContent(
                             override fun onShowCustomView(
                                 view: View,
                                 callback: CustomViewCallback
-                            ) = onShowCustomView(view, callback)
+                            ) = onEnterFullscreen(view, callback)
 
-                            override fun onHideCustomView() = onHideCustomView()
+                            override fun onHideCustomView() = onExitFullscreen()
                         }
                         loadUrl(activeUrl)
                     }

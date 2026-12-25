@@ -45,7 +45,30 @@ jobs:
 
       - name: Build Debug APK
         working-directory: android-project
-        run: gradle assembleDebug --no-daemon
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log
+
+      - name: Report Gradle error summary
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f /tmp/gradle.log ]; then
+            (grep -E "FAILURE:|What went wrong:|> |e: |error:|MissingBinding|Could not" /tmp/gradle.log || true) | head -n 12 | while IFS= read -r line; do
+              escaped="${line//%/%25}"
+              escaped="${escaped//$'\r'/}"
+              echo "::error title=Gradle Build Error::${escaped:0:300}"
+            done
+          fi
+
+      - name: Upload Gradle failure log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-build-log
+          path: /tmp/gradle.log
+          if-no-files-found: ignore
 
       - name: Upload DriveWeb Pro APK Artifact
         uses: actions/upload-artifact@v4
