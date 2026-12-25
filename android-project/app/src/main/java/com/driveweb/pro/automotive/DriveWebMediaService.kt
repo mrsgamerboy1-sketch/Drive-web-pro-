@@ -13,8 +13,8 @@ import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * Approved Android Auto audio service using Jetpack Media3.
- * Implements a valid browsable root and item list so Android Auto recognizes
- * and displays the DriveWeb Pro media companion reliably.
+ * Uses a valid 2-level browsable tree (root -> browsable tabs -> items)
+ * and never loads URI-less items into ExoPlayer so Android Auto never hangs.
  */
 class DriveWebMediaService : MediaLibraryService() {
     private var mediaLibrarySession: MediaLibrarySession? = null
@@ -33,21 +33,71 @@ class DriveWebMediaService : MediaLibraryService() {
             .build()
     }
 
-    private val companionItems: List<MediaItem> by lazy {
+    private val rootTabs: List<MediaItem> by lazy {
         listOf(
             MediaItem.Builder()
-                .setMediaId(WELCOME_ID)
+                .setMediaId(TAB_COMPANION)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
-                        .setTitle("DriveWeb Audio Companion")
-                        .setArtist("DriveWeb Pro")
-                        .setIsBrowsable(false)
-                        .setIsPlayable(true)
-                        .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                        .setTitle("Companion")
+                        .setSubtitle("Audio & safety status")
+                        .setIsBrowsable(true)
+                        .setIsPlayable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                        .build()
+                )
+                .build(),
+            MediaItem.Builder()
+                .setMediaId(TAB_READING)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle("Reading List")
+                        .setSubtitle("Saved on your phone")
+                        .setIsBrowsable(true)
+                        .setIsPlayable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
                         .build()
                 )
                 .build()
         )
+    }
+
+    private val companionItems: List<MediaItem> by lazy {
+        listOf(
+            MediaItem.Builder()
+                .setMediaId(ITEM_STATUS)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle("DriveWeb Pro Connected")
+                        .setArtist("Use phone or rear display for web & video")
+                        .setIsBrowsable(false)
+                        .setIsPlayable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_MIXED)
+                        .build()
+                )
+                .build()
+        )
+    }
+
+    private val readingItems: List<MediaItem> by lazy {
+        listOf(
+            MediaItem.Builder()
+                .setMediaId(ITEM_BOOKMARK_HINT)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle("Saved Reading Queue")
+                        .setArtist("Open DriveWeb Pro on phone while parked")
+                        .setIsBrowsable(false)
+                        .setIsPlayable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_MIXED)
+                        .build()
+                )
+                .build()
+        )
+    }
+
+    private val allItems: List<MediaItem> by lazy {
+        listOf(rootItem) + rootTabs + companionItems + readingItems
     }
 
     private val libraryCallback = object : MediaLibrarySession.Callback {
@@ -67,7 +117,12 @@ class DriveWebMediaService : MediaLibraryService() {
             pageSize: Int,
             params: LibraryParams?
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-            val items = if (parentId == ROOT_ID) companionItems else emptyList()
+            val items = when (parentId) {
+                ROOT_ID -> rootTabs
+                TAB_COMPANION -> companionItems
+                TAB_READING -> readingItems
+                else -> emptyList()
+            }
             return Futures.immediateFuture(
                 LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
             )
@@ -78,22 +133,28 @@ class DriveWebMediaService : MediaLibraryService() {
             browser: MediaSession.ControllerInfo,
             mediaId: String
         ): ListenableFuture<LibraryResult<MediaItem>> {
-            val item = when (mediaId) {
-                ROOT_ID -> rootItem
-                else -> companionItems.firstOrNull { it.mediaId == mediaId }
-            }
+            val item = allItems.firstOrNull { it.mediaId == mediaId }
             return if (item != null) {
                 Futures.immediateFuture(LibraryResult.ofItem(item, null))
             } else {
                 Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
             }
         }
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>
+        ): ListenableFuture<MutableList<MediaItem>> {
+            // Only return items that have a valid playback URI so ExoPlayer never enters an error loop
+            val playable = mediaItems.filter { it.localConfiguration?.uri != null }.toMutableList()
+            return Futures.immediateFuture(playable)
+        }
     }
 
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this).build()
-        player.setMediaItems(companionItems)
         mediaLibrarySession = MediaLibrarySession.Builder(this, player, libraryCallback).build()
     }
 
@@ -112,6 +173,9 @@ class DriveWebMediaService : MediaLibraryService() {
 
     companion object {
         private const val ROOT_ID = "driveweb-root"
-        private const val WELCOME_ID = "driveweb-welcome"
+        private const val TAB_COMPANION = "tab-companion"
+        private const val TAB_READING = "tab-reading"
+        private const val ITEM_STATUS = "item-status"
+        private const val ITEM_BOOKMARK_HINT = "item-bookmark-hint"
     }
 }

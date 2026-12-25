@@ -40,6 +40,7 @@ class CompanionHomeScreen(carContext: CarContext) : Screen(carContext) {
             )
 
         return ListTemplate.Builder()
+            .setLoading(false)
             .setSingleList(listBuilder.build())
             .setTitle("DriveWeb Pro")
             .setHeaderAction(Action.APP_ICON)
