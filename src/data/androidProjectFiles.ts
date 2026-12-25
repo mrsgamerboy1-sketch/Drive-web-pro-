@@ -168,6 +168,7 @@ serialization = "1.7.3"
 coil = "2.7.0"
 carApp = "1.4.0"
 media3 = "1.5.0"
+guava = "33.3.1-android"
 junit = "4.13.2"
 mockk = "1.13.13"
 coroutinesTest = "1.9.0"
@@ -192,6 +193,7 @@ androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx"
 androidx-car-app = { group = "androidx.car.app", name = "app", version.ref = "carApp" }
 androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 androidx-media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
+guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
 hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
 hilt-compiler = { group = "com.google.dagger", name = "hilt-compiler", version.ref = "hilt" }
 hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navigation-compose", version.ref = "hiltNavCompose" }
@@ -234,8 +236,8 @@ android {
         applicationId = "com.driveweb.pro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -301,6 +303,7 @@ dependencies {
     implementation(libs.androidx.car.app)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
+    implementation(libs.guava)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(libs.hilt.navigation.compose)
@@ -1143,34 +1146,98 @@ class BookmarkListScreen(carContext: CarContext) : Screen(carContext) {
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionError
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * Approved Android Auto audio service using Jetpack Media3.
- * Supports steering-wheel controls, voice playback, and background audio while driving.
+ * Implements a valid browsable root and item list so Android Auto recognizes
+ * and displays the DriveWeb Pro media companion reliably.
  */
 class DriveWebMediaService : MediaLibraryService() {
     private var mediaLibrarySession: MediaLibrarySession? = null
 
+    private val rootItem: MediaItem by lazy {
+        MediaItem.Builder()
+            .setMediaId(ROOT_ID)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle("DriveWeb Pro")
+                    .setIsBrowsable(true)
+                    .setIsPlayable(false)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                    .build()
+            )
+            .build()
+    }
+
+    private val companionItems: List<MediaItem> by lazy {
+        listOf(
+            MediaItem.Builder()
+                .setMediaId(WELCOME_ID)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle("DriveWeb Audio Companion")
+                        .setArtist("DriveWeb Pro")
+                        .setIsBrowsable(false)
+                        .setIsPlayable(true)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                        .build()
+                )
+                .build()
+        )
+    }
+
+    private val libraryCallback = object : MediaLibrarySession.Callback {
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            return Futures.immediateFuture(LibraryResult.ofItem(rootItem, params))
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val items = if (parentId == ROOT_ID) companionItems else emptyList()
+            return Futures.immediateFuture(
+                LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+            )
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val item = when (mediaId) {
+                ROOT_ID -> rootItem
+                else -> companionItems.firstOrNull { it.mediaId == mediaId }
+            }
+            return if (item != null) {
+                Futures.immediateFuture(LibraryResult.ofItem(item, null))
+            } else {
+                Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this).build()
-        val sampleMeta = MediaMetadata.Builder()
-            .setTitle("DriveWeb Audio Companion")
-            .setArtist("DriveWeb Pro")
-            .build()
-        player.setMediaItem(
-            MediaItem.Builder()
-                .setMediaId("driveweb-welcome")
-                .setMediaMetadata(sampleMeta)
-                .build()
-        )
-        mediaLibrarySession = MediaLibrarySession.Builder(
-            this,
-            player,
-            object : MediaLibrarySession.Callback {}
-        ).build()
+        player.setMediaItems(companionItems)
+        mediaLibrarySession = MediaLibrarySession.Builder(this, player, libraryCallback).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
@@ -1184,6 +1251,11 @@ class DriveWebMediaService : MediaLibraryService() {
             mediaLibrarySession = null
         }
         super.onDestroy()
+    }
+
+    companion object {
+        private const val ROOT_ID = "driveweb-root"
+        private const val WELCOME_ID = "driveweb-welcome"
     }
 }
 `,
