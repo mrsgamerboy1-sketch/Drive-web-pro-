@@ -20,7 +20,7 @@ import com.driveweb.pro.data.database.entities.SavedTabEntity
         SavedTabEntity::class,
     ],
     version = 1,
-    exportSchema = true
+    exportSchema = false
 )
 abstract class DriveWebDatabase : RoomDatabase() {
     abstract fun bookmarkDao(): BookmarkDao

@@ -78,8 +78,22 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure pre-installed Android SDK
+        shell: bash
+        run: |
+          SDK_ROOT="\${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=\$SDK_ROOT" >> "\$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=\$SDK_ROOT" >> "\$GITHUB_ENV"
+          SDKMANAGER=""
+          if [ -x "\$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="\$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER="\$(find "\$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          fi
+          if [ -n "\$SDKMANAGER" ]; then
+            yes | "\$SDKMANAGER" --licenses >/dev/null || true
+            "\$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          fi
 
       - name: Set up Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
@@ -569,7 +583,7 @@ import com.driveweb.pro.data.database.entities.SavedTabEntity
         SavedTabEntity::class,
     ],
     version = 1,
-    exportSchema = true
+    exportSchema = false
 )
 abstract class DriveWebDatabase : RoomDatabase() {
     abstract fun bookmarkDao(): BookmarkDao
