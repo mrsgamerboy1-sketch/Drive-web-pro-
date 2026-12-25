@@ -62,6 +62,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -91,6 +94,16 @@ jobs:
         with:
           name: DriveWebPro-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: DriveWeb Pro APK (Latest)
+          body: Automatically built Android APK for DriveWeb Pro (phone + Rear Stereo passenger display + Android Auto templates/media).
+          files: app/build/outputs/apk/debug/*.apk
+        env:
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
 `,
   },
   {
