@@ -111,7 +111,7 @@ jobs:
         shell: bash
         run: |
           if [ -f /tmp/gradle.log ]; then
-            (grep -E "FAILURE:|What went wrong:|> |e: |error:|MissingBinding|Could not" /tmp/gradle.log || true) | head -n 12 | while IFS= read -r line; do
+            (grep -v "^> Task " /tmp/gradle.log | grep -E "Execution failed|What went wrong|^e: |error:|Caused by:|MissingBinding|Could not|Manifest merger|FAILED|Unresolved reference|Incompatible|duplicate|resource .* not found" || true) | tail -n 15 | while IFS= read -r line; do
               escaped="\${line//%/%25}"
               escaped="\${escaped//$'\\r'/}"
               echo "::error title=Gradle Build Error::\${escaped:0:300}"
