@@ -1,0 +1,5 @@
+-keepattributes *Annotation*, Signature
+-keep class com.driveweb.pro.data.database.entities.** { *; }
+-keep class androidx.car.app.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
