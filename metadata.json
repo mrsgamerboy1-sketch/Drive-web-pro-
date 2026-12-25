@@ -1,0 +1,6 @@
+{
+  "name": "DriveWeb Pro",
+  "description": "Mobile-first Android browser workspace with Android Auto Car App Library compliance preview and exportable Kotlin/Compose Clean Architecture project.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
